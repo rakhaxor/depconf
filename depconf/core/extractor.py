@@ -1,8 +1,12 @@
 """AST-based package name extraction from JavaScript."""
 
 import re
+import warnings
 from dataclasses import dataclass
 from typing import Optional
+
+# Suppress FutureWarning from esprima's regex patterns
+warnings.filterwarnings("ignore", category=FutureWarning, module="esprima")
 
 import esprima
 
@@ -188,6 +192,18 @@ def _is_valid_package_name(name: str) -> bool:
     if name.startswith("http://") or name.startswith("https://"):
         return False
 
+    # Skip names that are too short (likely false positives)
+    if len(name) < 3:
+        return False
+
+    # Skip names with dots (not valid npm package names, likely minified code)
+    if "." in name and not name.startswith("@"):
+        return False
+
+    # Skip ALL_CAPS names (likely constants, not packages)
+    if name.isupper() and len(name) <= 10:
+        return False
+
     # Basic npm naming rules
     if name.startswith("@"):
         # Scoped package: @scope/name
@@ -197,7 +213,10 @@ def _is_valid_package_name(name: str) -> bool:
         scope, pkg = parts
         if not scope or not pkg:
             return False
+        # Scope shouldn't have dots either
+        if "." in pkg:
+            return False
         return True
 
-    # Regular package name
-    return bool(re.match(r'^[\w.-]+$', name))
+    # Regular package name - only lowercase letters, numbers, hyphens, underscores
+    return bool(re.match(r'^[a-z0-9][\w-]*$', name, re.IGNORECASE))
