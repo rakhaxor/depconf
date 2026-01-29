@@ -90,6 +90,35 @@ def looks_internal(package_name: str, target_domain: Optional[str] = None) -> bo
     return False
 
 
+def is_workspace_package(package_name: str) -> bool:
+    """Check if package name looks like a monorepo workspace package.
+
+    Conservative filtering - only catches very obvious workspace packages.
+    Prefers false positives over false negatives for security.
+    """
+    name_lower = package_name.lower()
+
+    # Handle scoped packages - check the package part after the scope
+    if name_lower.startswith("@"):
+        parts = name_lower.split("/")
+        if len(parts) >= 2:
+            name_lower = parts[1]
+
+    # Only filter exact matches for very obvious workspace names
+    obvious_workspace_names = {
+        "example",  # @scope/example is almost always a workspace
+        "root-workspace",  # Auto-generated
+    }
+    if name_lower in obvious_workspace_names:
+        return True
+
+    # Auto-generated workspace names (yarn/pnpm) - very specific pattern
+    if name_lower.startswith("root-workspace-"):
+        return True
+
+    return False
+
+
 def should_skip_package(package_name: str) -> bool:
     """Determine if a package should be skipped from analysis."""
     if not package_name or not isinstance(package_name, str):
@@ -106,6 +135,10 @@ def should_skip_package(package_name: str) -> bool:
 
     # Check top packages (case-insensitive)
     if package_name.lower() in TOP_PACKAGES:
+        return True
+
+    # Filter workspace packages (common false positives)
+    if is_workspace_package(package_name):
         return True
 
     return False

@@ -42,6 +42,26 @@ def test_looks_internal():
     assert looks_internal("react", None) is False
 
 
+def test_is_workspace_package():
+    from depconf.utils.filters import is_workspace_package
+
+    # Very obvious workspace patterns - should match
+    assert is_workspace_package("example") is True
+    assert is_workspace_package("root-workspace-0b6124") is True
+
+    # Scoped example packages
+    assert is_workspace_package("@scope/example") is True
+    assert is_workspace_package("@react-navigation/example") is True
+
+    # Regular packages - should NOT match (conservative filtering)
+    assert is_workspace_package("lodash") is False
+    assert is_workspace_package("react") is False
+    assert is_workspace_package("@acme/auth-sdk") is False
+    assert is_workspace_package("my-internal-utils") is False
+    assert is_workspace_package("my-app-docs") is False  # Could be real internal pkg
+    assert is_workspace_package("benchmarks") is False  # Could be real internal pkg
+
+
 def test_should_skip_package():
     from depconf.utils.filters import should_skip_package
 
@@ -51,8 +71,12 @@ def test_should_skip_package():
     assert should_skip_package("./utils") is True  # Relative import
     assert should_skip_package("react") is True  # Top package
     assert should_skip_package("lodash") is True  # Top package
+    assert should_skip_package("@scope/example") is True  # Obvious workspace
+    assert should_skip_package("root-workspace-123") is True  # Auto-generated workspace
 
-    # Should NOT skip
+    # Should NOT skip (conservative - prefer false positives)
     assert should_skip_package("acme-utils") is False
     assert should_skip_package("@acme/core") is False
     assert should_skip_package("random-internal-pkg") is False
+    assert should_skip_package("my-app-docs") is False  # Could be real
+    assert should_skip_package("benchmarks") is False  # Could be real

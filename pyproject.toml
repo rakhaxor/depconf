@@ -25,6 +25,7 @@ dev = [
 
 [project.scripts]
 depconf = "depconf.cli:app"
+hacktools = "depconf.hacktools:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

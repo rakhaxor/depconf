@@ -14,13 +14,45 @@ from depconf.core.extractor import PackageCandidate
 GITHUB_API = "https://api.github.com"
 
 
+def _is_non_registry_dep(version: str) -> bool:
+    """Check if a dependency version indicates a non-registry source."""
+    if not isinstance(version, str):
+        return False
+
+    # Local file dependencies
+    if version.startswith("file:"):
+        return True
+
+    # Git dependencies
+    if version.startswith(("git:", "git+", "github:", "gitlab:", "bitbucket:")):
+        return True
+
+    # Workspace protocol (monorepos)
+    if version.startswith("workspace:"):
+        return True
+
+    # npm link
+    if version.startswith("link:"):
+        return True
+
+    # Direct URLs
+    if version.startswith(("http://", "https://")):
+        return True
+
+    return False
+
+
 def _extract_from_package_json(data: dict, source: str) -> list[PackageCandidate]:
     """Extract package names from package.json content."""
     packages = []
 
     for dep_type in ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]:
         deps = data.get(dep_type, {})
-        for name in deps.keys():
+        for name, version in deps.items():
+            # Skip non-registry dependencies (file:, git:, workspace:, etc.)
+            if _is_non_registry_dep(version):
+                continue
+
             packages.append(PackageCandidate(
                 name=name,
                 source=source,
@@ -39,8 +71,16 @@ def _extract_from_lockfile(content: str, filename: str, source: str) -> list[Pac
         try:
             data = json.loads(content)
             # npm v2+ format
-            for pkg_path in data.get("packages", {}).keys():
+            packages_dict = data.get("packages", {})
+            for pkg_path, pkg_info in packages_dict.items():
                 if pkg_path.startswith("node_modules/"):
+                    # Skip linked/local packages
+                    if pkg_info.get("link"):
+                        continue
+                    resolved = pkg_info.get("resolved", "")
+                    if resolved.startswith("file:"):
+                        continue
+
                     name = pkg_path.replace("node_modules/", "", 1)
                     # Handle scoped packages
                     if name.startswith("@"):
@@ -59,7 +99,15 @@ def _extract_from_lockfile(content: str, filename: str, source: str) -> list[Pac
                         ))
 
             # npm v1 format
-            for name in data.get("dependencies", {}).keys():
+            for name, dep_info in data.get("dependencies", {}).items():
+                # Skip linked/local packages
+                if isinstance(dep_info, dict):
+                    if dep_info.get("link"):
+                        continue
+                    resolved = dep_info.get("resolved", "")
+                    if resolved.startswith("file:"):
+                        continue
+
                 packages.append(PackageCandidate(
                     name=name,
                     source=source,
@@ -120,6 +168,9 @@ async def scan_github_org(
     Returns:
         List of extracted package candidates
     """
+    # Strip whitespace from token (gh auth token may include newline)
+    token = token.strip()
+
     headers = {
         "Authorization": f"token {token}",
         "Accept": "application/vnd.github.v3+json",
